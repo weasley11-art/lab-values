@@ -243,6 +243,15 @@ td.empty-cell,.mcard.empty-cell{padding:32px 12px;color:var(--muted);text-align:
  .show-directory .mcard{padding:8px}
 }
 .source-note{margin-top:8px;padding:6px 8px;border-radius:5px;background:#fff4dc;color:#73551f}
+.show-directory #tbody tr[data-id],.show-directory #mlist .mcard[data-id]{cursor:pointer}
+.show-directory #tbody .selected-rule:not(.row-error) td:not(.saved-change):not(.pending-change){background:#edf3ff}
+.rule-detail-hint{margin:0 0 8px;color:var(--muted);font-size:12px}
+.field-edit-label{margin-left:6px;font-size:11px;color:#435fda}
+.rule-notes .note-value.editable{border:1px solid #dce5fa;border-radius:4px;margin-top:3px}
+.directory-item:not([aria-pressed=true]){border-bottom-color:#dce5f2}
+.directory-item:not([aria-pressed=true]):hover{background:#edf2ff;border-color:#dce5f2}
+.inline-grading{display:inline-block;margin-top:6px;color:var(--muted);font-size:12px}
+@media(max-width:760px){.directory-item:not([aria-pressed=true]){border-bottom-color:transparent;border-right-color:#dce5f2}}
 </style>
 </head>
 <body>
@@ -674,11 +683,28 @@ function renderRuleDetails(rows,errIds){
     ' · '+rows.length+' 条规则 <span class="legend-saved">✓ 已修改</span>'+
     (state.editing?' <span class="legend-pending">● 待保存</span>':'')+'</div>'+
     (selected._source_note?'<div class="source-note">原表核对备注 · '+esc(selected._source_note)+'</div>':''):'<h3>没有匹配的指标</h3><div>可调整筛选条件，或重置筛选。</div>';
-  $('ruleDetails').innerHTML=selected?'<div class="details-heading">当前规则 · '+esc(selected.lower_limit||'—')+' 至 '+esc(selected.upper_limit||'—')+'</div>'+
-    '<div class="rule-notes" data-id="'+esc(selected.id)+'">'+['symptom','diagnosis','grading_logic','treatment_measure','auto_reply'].map(field=>{
+  if(!selected){$('ruleDetails').hidden=true;$('ruleDetails').replaceChildren();return;}
+  const fields=['symptom','diagnosis','grading_logic','treatment_measure','auto_reply'];
+  const shown=fields.filter(field=>String(selected[field]??'').trim()||canEdit(field));
+  const hasNotes=shown.some(field=>field!=='grading_logic');
+  $('ruleDetails').hidden=!state.editing&&!hasNotes;
+  if(!state.editing&&!hasNotes&&selected.grading_logic){
+    const logic=document.createElement('span');
+    logic.className='inline-grading';
+    logic.textContent='判级逻辑 · '+selected.grading_logic;
+    $('indicatorHeading').append(logic);
+  }
+  const title='区间 '+(rows.indexOf(selected)+1)+' 详情 · '+(selected.lower_limit||'—')+' 至 '+(selected.upper_limit||'—');
+  $('ruleDetails').innerHTML='<div class="details-heading">'+esc(title)+'</div>'+
+    '<p class="rule-detail-hint">'+(state.editing?'点击带「可编辑」的字段填写或修改。':'点击上方任意区间行切换详情。')+'</p>'+
+    (shown.length?'<div class="rule-notes" data-id="'+esc(selected.id)+'">'+shown.map(field=>{
       const cell=cellMarkup(selected,field,errIds);
-      return '<div><b>'+FIELD_LABELS[field]+'</b><div class="note-value '+cell.classes+'" data-field="'+field+'">'+cell.content+'</div></div>';
-    }).join('')+'</div>':'';
+      const editable=canEdit(field);
+      return '<div><b>'+FIELD_LABELS[field]+'</b>'+
+        (editable?'<span class="field-edit-label">可编辑</span>':'')+
+        '<div class="note-value '+cell.classes+'" data-field="'+field+'">'+
+        (editable&&!String(selected[field]??'').trim()?'点击填写':cell.content)+'</div></div>';
+    }).join('')+'</div>':'<p class="rule-detail-hint">此区间暂无补充说明。</p>');
 }
 function renderTable(){
   renderTabs();renderToolrow();renderStats();refreshReportFilter();
@@ -1207,10 +1233,20 @@ document.addEventListener('click',e=>{
   if(rule){state.ruleId=rule.dataset.ruleId;renderTable();return;}
   const follow=e.target.closest('[data-follow-key]');
   if(follow){changeFollowing(follow.dataset.followKey,state.tab==='unfollow');return;}
+  if(e.target.closest('input,select,option,textarea'))return;
   const cell=e.target.closest('[data-field]');
-  if(cell&&!e.target.closest('input,select,option,textarea')){
+  if(cell&&canEdit(cell.dataset.field)){
     const box=cell.closest('[data-id]');
-    if(box)editCell(box.getAttribute('data-id'),cell.getAttribute('data-field'),cell);
+    if(box)editCell(box.dataset.id,cell.dataset.field,cell);
+    return;
+  }
+  const row=e.target.closest('#tbody tr[data-id],#mlist .mcard[data-id]');
+  if(row&&state.ruleId!==row.dataset.id){
+    state.ruleId=row.dataset.id;
+    const table=document.querySelector('.table-wrap');
+    const scroll=table.scrollTop;
+    renderTable();
+    table.scrollTop=scroll;
   }
 });
 
